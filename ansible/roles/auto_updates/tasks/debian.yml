@@ -3,6 +3,7 @@
   ansible.builtin.apt:
     name: unattended-upgrades
     state: present
+  when: auto_updates_enabled | bool
 
 # One file holds everything: the daily schedule (APT::Periodic) and what gets upgraded.
 # Written first, so the host is never left without a config.
@@ -23,8 +24,10 @@
     hidden: true
   register: auto_updates_found
 
-# Deleting a package's config file is safe: dpkg remembers you removed it and
-# does not put it back on package upgrades.
+# Deleting the package's 20auto-upgrades / 50unattended-upgrades is safe. They are managed
+# by ucf, which leaves a deleted file deleted unless a newer package ships a changed version.
+# If one comes back, our 90 file still wins (read last, #clear empties the lists),
+# and the next run of this role removes it again.
 - name: Debian | Remove other auto-update config files
   ansible.builtin.file:
     path: "{{ item }}"

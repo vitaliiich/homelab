@@ -1,7 +1,9 @@
 ---
 # Defaults for the auto_updates role. Override any of these in group_vars / host_vars.
 
-# Master switch. Set to false for a host/group to skip the role entirely.
+# true  = install updates automatically every day
+# false = switch automatic updates OFF (Debian/Ubuntu: package lists are still refreshed
+#         daily; RHEL: the dnf-automatic timer is stopped and disabled)
 auto_updates_enabled: true
 
 # true  = install only security updates automatically (safest)

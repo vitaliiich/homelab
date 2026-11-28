@@ -4,9 +4,10 @@
 // Check what would be installed: sudo unattended-upgrade --dry-run --debug
 
 // ---------- Schedule ----------
+// Package lists are refreshed daily even when automatic upgrades are off
 APT::Periodic::Enable "1";
 APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::Unattended-Upgrade "{{ '1' if auto_updates_enabled | bool else '0' }}";
 APT::Periodic::AutocleanInterval "7";
 
 // ---------- What gets upgraded ----------

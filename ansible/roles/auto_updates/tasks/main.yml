@@ -1,20 +1,20 @@
 ---
-- name: Run OS-specific auto-update setup
-  when: auto_updates_enabled | bool
-  block:
-    - name: Stop on unsupported distros
-      ansible.builtin.assert:
-        that:
-          - ansible_facts['os_family'] in ['Debian', 'RedHat']
-          # Fedora uses dnf5, whose dnf-automatic works differently
-          - ansible_facts['distribution'] != 'Fedora'
-        fail_msg: "auto_updates does not support {{ ansible_facts['distribution'] }}"
-        quiet: true
+# Runs for every host. auto_updates_enabled decides whether automatic updates are
+# switched on or off; false actively turns them off on hosts that already have them.
 
-    - name: Configure unattended-upgrades (Debian/Ubuntu)
-      ansible.builtin.include_tasks: debian.yml
-      when: ansible_facts['os_family'] == 'Debian'
+- name: Stop on unsupported distros
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in ['Debian', 'RedHat']
+      # Fedora uses dnf5, whose dnf-automatic works differently
+      - ansible_facts['distribution'] != 'Fedora'
+    fail_msg: "auto_updates does not support {{ ansible_facts['distribution'] }}"
+    quiet: true
 
-    - name: Configure dnf-automatic (RHEL family)
-      ansible.builtin.include_tasks: redhat.yml
-      when: ansible_facts['os_family'] == 'RedHat'
+- name: Configure unattended-upgrades (Debian/Ubuntu)
+  ansible.builtin.include_tasks: debian.yml
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Configure dnf-automatic (RHEL family)
+  ansible.builtin.include_tasks: redhat.yml
+  when: ansible_facts['os_family'] == 'RedHat'
