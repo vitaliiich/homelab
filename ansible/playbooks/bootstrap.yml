@@ -1,0 +1,91 @@
+---
+# One-time setup for a fresh server where you only have root access
+# (typical for a new VPS). Creates your admin user with a password and your SSH key,
+# and gives it sudo (asks for that password by default).
+#
+# Run against ONE new host, logging in as root:
+#   ansible-playbook playbooks/bootstrap.yml -l fergg -e ansible_user=root
+#   (add --ask-pass if the provider gave you a root password instead of a key;
+#    password login needs the sshpass package: sudo pacman -S sshpass)
+# Use -e, not -u: the ansible_user set in group_vars would override -u.
+#
+# The admin password is asked for at the start (typed twice, not shown).
+# To skip the prompt, pass it in from an Ansible Vault file instead:
+#   ansible-playbook playbooks/bootstrap.yml -l fergg -e ansible_user=root \
+#     -e @secrets/bootstrap.vault.yml --ask-vault-pass
+#   (that file contains:  admin_password: "your-password")
+#
+# The user already exists (e.g. made by cloud-init) and has no password yet?
+# Add -e admin_password_update=always to set it anyway.
+#
+# admin_user comes from inventory/group_vars/all.yml.
+
+- name: Bootstrap admin user
+  hosts: all
+  vars_prompt:
+    - name: admin_password
+      prompt: "Password for the admin user (used for sudo)"
+      private: true
+      confirm: true
+  vars:
+    admin_pubkey: "{{ lookup('ansible.builtin.file', '~/.ssh/vitaliy-homelab.pub') }}"
+    # on_create = only set the password when the user is first created (never overwrite it)
+    # always    = set it on every run (use once to give an existing user a password)
+    admin_password_update: on_create
+    # false = sudo asks for the password (default); then run playbooks with -K
+    # true  = sudo without a password
+    passwordless_sudo: false
+  tasks:
+    - name: Make sure a password was given
+      ansible.builtin.assert:
+        that: admin_password | default('') | length > 0
+        fail_msg: "admin_password is empty"
+        quiet: true
+
+    - name: Pick the admin group for this distro
+      ansible.builtin.set_fact:
+        admin_group: "{{ 'wheel' if ansible_facts['os_family'] == 'RedHat' else 'sudo' }}"
+
+    - name: Make sure sudo is installed
+      ansible.builtin.package:
+        name: sudo
+        state: present
+
+    - name: Create the admin user
+      ansible.builtin.user:
+        name: "{{ admin_user }}"
+        groups: "{{ admin_group }}"
+        append: true
+        shell: /bin/bash
+        create_home: true
+        # Only the hash is sent to the server, never the plain password
+        password: "{{ admin_password | password_hash('sha512') }}"
+        update_password: "{{ admin_password_update }}"
+      no_log: true   # keep the hash out of the output and logs
+
+    - name: Add SSH public key
+      ansible.posix.authorized_key:
+        user: "{{ admin_user }}"
+        key: "{{ admin_pubkey }}"
+
+    # Present only when passwordless_sudo is true; removed otherwise, so an old
+    # NOPASSWD rule from an earlier run doesn't linger
+    - name: Passwordless sudo rule
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/90-{{ admin_user }}"
+        content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+      when: passwordless_sudo | bool
+
+    - name: Remove passwordless sudo rule
+      ansible.builtin.file:
+        path: "/etc/sudoers.d/90-{{ admin_user }}"
+        state: absent
+      when: not passwordless_sudo | bool
+
+    - name: Next step
+      ansible.builtin.debug:
+        msg: >-
+          Done. Test before hardening:
+          ssh {{ admin_user }}@{{ ansible_host | default(inventory_hostname) }} 'sudo -v && echo sudo works'

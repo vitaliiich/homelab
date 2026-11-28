@@ -1,0 +1,15 @@
+---
+# Hosting-provider VPS instances.
+
+# The role turns off IPv6 router advertisements and autoconfiguration (accept_ra / autoconf).
+# That's fine if your provider gives you a static IPv6 address. If the VPS gets its
+# IPv6 address automatically (SLAAC), it will lose IPv6 after the reboot.
+# Check with `ip -6 addr` on the VPS: "dynamic" or "mngtmpaddr" means SLAAC.
+# In that case, set this per host in inventory/host_vars/<host>.yml (it overrides group vars):
+#
+# sysctl_overwrite:
+#   net.ipv4.ip_forward: 1            # keep this if the host is also a container host
+#   net.ipv6.conf.all.accept_ra: 1
+#   net.ipv6.conf.default.accept_ra: 1
+#   net.ipv6.conf.all.autoconf: 1
+#   net.ipv6.conf.default.autoconf: 1

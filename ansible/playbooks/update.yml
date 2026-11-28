@@ -1,0 +1,118 @@
+---
+# Installs all available package updates within the current release.
+#   Debian/Ubuntu:          apt   (e.g. Debian 13.1 -> 13.2)
+#   RHEL/AlmaLinux/Rocky:   dnf   (e.g. Rocky 9.5 -> 9.6)
+# It does NOT move to a new major release (Debian 13 -> 14, RHEL 9 -> 10).
+#
+# Preview:            ansible-playbook playbooks/update.yml -l heimdall -K --check
+# Run:                ansible-playbook playbooks/update.yml -K
+# Without rebooting:  ansible-playbook playbooks/update.yml -K -e allow_reboot=false
+
+- name: Update packages
+  hosts: all
+  become: true
+  # One host at a time, so the k8s cluster keeps 2 of 3 nodes up during reboots
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    allow_reboot: true
+    is_debian: "{{ ansible_facts['os_family'] == 'Debian' }}"
+    is_rhel: "{{ ansible_facts['os_family'] == 'RedHat' }}"
+  tasks:
+    - name: Stop on unsupported distros
+      ansible.builtin.assert:
+        that: is_debian or is_rhel
+        fail_msg: "{{ ansible_facts['distribution'] }} ({{ ansible_facts['os_family'] }}) is not supported by this playbook"
+        quiet: true
+
+    # ---------- Debian / Ubuntu ----------
+    - name: Debian | Refresh package lists and upgrade everything
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist        # like `apt full-upgrade`: may add/remove packages to finish upgrades
+        autoremove: true
+        autoclean: true
+      register: apt_result
+      when: is_debian
+
+    - name: Debian | Show upgrade output
+      ansible.builtin.debug:
+        var: apt_result.stdout_lines
+      when: is_debian and apt_result is changed
+
+    # Ubuntu (and some Debian packages) create this file when a reboot is needed
+    - name: Debian | Check for reboot-required flag
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_flag
+      when: is_debian
+
+    # Debian often doesn't create that file, so also compare the running kernel
+    # (ansible_facts.kernel, collected at the start) with the newest one installed
+    - name: Debian | Find newest installed kernel
+      # prints nothing (instead of failing) if /boot has no kernels, e.g. in containers
+      ansible.builtin.shell: set -o pipefail; find /boot -maxdepth 1 -name 'vmlinuz-*' -printf '%f\n' | sed 's/^vmlinuz-//' | sort -V | tail -n1
+      args:
+        executable: /bin/bash
+      register: newest_kernel
+      changed_when: false
+      check_mode: false      # read-only, so safe to run in --check too
+      when: is_debian
+
+    # ---------- RHEL / AlmaLinux / Rocky ----------
+    - name: RHEL | Refresh metadata and upgrade everything
+      ansible.builtin.dnf:
+        name: "*"
+        state: latest
+        update_cache: true
+        update_only: true    # only upgrade installed packages, never install new ones
+      register: dnf_result
+      when: is_rhel
+
+    - name: RHEL | Show upgraded packages
+      ansible.builtin.debug:
+        var: dnf_result.results
+      when: is_rhel and dnf_result is changed
+
+    - name: RHEL | Remove packages that are no longer needed
+      ansible.builtin.dnf:
+        autoremove: true
+      when: is_rhel
+
+    - name: RHEL | Make sure needs-restarting is available
+      ansible.builtin.dnf:
+        name: dnf-plugins-core
+        state: present
+      when: is_rhel
+
+    # Exit code 1 = reboot needed (new kernel, glibc, systemd...), 0 = not needed
+    - name: RHEL | Check whether a reboot is needed
+      ansible.builtin.command: dnf needs-restarting -r
+      register: needs_restarting
+      changed_when: false
+      failed_when: needs_restarting.rc not in [0, 1]
+      check_mode: false
+      when: is_rhel
+
+    # ---------- Both ----------
+    - name: Decide whether to reboot
+      ansible.builtin.set_fact:
+        reboot_needed: >-
+          {{
+            (is_debian and (reboot_flag.stat.exists
+              or (newest_kernel.stdout != '' and newest_kernel.stdout != ansible_facts['kernel'])))
+            or
+            (is_rhel and needs_restarting.rc == 1)
+          }}
+
+    - name: Report reboot status
+      ansible.builtin.debug:
+        msg: "Reboot needed: {{ reboot_needed }} (allowed: {{ allow_reboot }})"
+
+    - name: Reboot if needed
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+        msg: "Rebooting after package updates (Ansible)"
+      when:
+        - reboot_needed | bool
+        - allow_reboot | bool

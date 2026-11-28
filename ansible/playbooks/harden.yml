@@ -1,0 +1,43 @@
+# Applies OS + SSH hardening from the devsec.hardening collection.
+#
+# Always preview first:   ansible-playbook playbooks/harden.yml -l <host> --check --diff
+
+- name: Harden Linux servers
+  hosts: all
+  become: true
+  # Do one host at a time, and stop if any host fails
+  serial: 1
+  any_errors_fatal: true
+  pre_tasks:
+  - name: Refresh apt package lists
+    ansible.builtin.apt:
+      update_cache: true
+      cache_valid_time: 3600   # skip if already refreshed in the last hour
+    when: ansible_facts['os_family'] == 'Debian'
+    tags: always
+  # Read the current SSH port configured and do not change it with the default :22 one
+  - name: Read the SSH port(s) sshd currently uses
+    ansible.builtin.shell: set -o pipefail; sshd -T | awk '$1 == "port" {print $2}'
+    args:
+      executable: /bin/bash
+    register: current_ssh_ports
+    changed_when: false
+    check_mode: false    # read-only, so it also runs in --check
+    failed_when: current_ssh_ports.rc != 0 or current_ssh_ports.stdout_lines | length == 0
+    when: ssh_server_ports_override is not defined
+    tags: ssh_hardening
+  - name: Keep the current SSH port(s), or use the override
+    ansible.builtin.set_fact:
+      ssh_server_ports: "{{ ssh_server_ports_override | map('string') | list if ssh_server_ports_override is defined else current_ssh_ports.stdout_lines }}"
+    tags: ssh_hardening
+  - name: Show which SSH port(s) will be configured
+    ansible.builtin.debug:
+      msg: "sshd will listen on port(s): {{ ssh_server_ports | join(', ') }}"
+    tags: ssh_hardening
+  roles:
+    - role: devsec.hardening.os_hardening
+      tags: os_hardening
+    - role: devsec.hardening.ssh_hardening
+      tags: os_hardening
+    - role: auto_updates
+      tags: auto_updates

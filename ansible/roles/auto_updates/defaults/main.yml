@@ -1,0 +1,20 @@
+---
+# Defaults for the auto_updates role. Override any of these in group_vars / host_vars.
+
+# Master switch. Set to false for a host/group to skip the role entirely.
+auto_updates_enabled: true
+
+# true  = install only security updates automatically (safest)
+# false = install all updates from the distro's own repos (still within the same release)
+# Third-party repos (Docker, Kubernetes pkgs.k8s.io, etc.) are never touched on Debian/Ubuntu.
+auto_updates_security_only: true
+
+# Reboot automatically when an update needs it (new kernel, glibc, ...).
+# Off by default: use playbooks/update.yml for controlled one-at-a-time reboots.
+# On RHEL this only works on version 9 and later.
+auto_updates_reboot: false
+# Debian/Ubuntu only: when to reboot if auto_updates_reboot is true
+auto_updates_reboot_time: "04:00"
+
+# Remove dependencies that are no longer needed after an upgrade (Debian/Ubuntu)
+auto_updates_remove_unused: true

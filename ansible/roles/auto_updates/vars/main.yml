@@ -1,0 +1,8 @@
+---
+# Internal values for the role (not meant to be overridden - use defaults/main.yml for settings).
+
+# The ONE apt config file this role manages. Any other file in apt.conf.d that sets
+# Unattended-Upgrade or APT::Periodic options is deleted on every run.
+# The "90" prefix makes apt read it after the usual 20/50 files, so even if the package
+# recreates one of those later, this file's values win.
+auto_updates_apt_config: /etc/apt/apt.conf.d/90unattended-upgrades-ansible

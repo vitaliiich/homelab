@@ -1,0 +1,47 @@
+---
+- name: RHEL | Install dnf-automatic
+  ansible.builtin.dnf:
+    name: dnf-automatic
+    state: present
+
+# Edits individual keys in the package's own /etc/dnf/automatic.conf,
+# so its comments and other defaults stay in place.
+- name: RHEL | Configure dnf-automatic
+  community.general.ini_file:
+    path: /etc/dnf/automatic.conf
+    section: commands
+    option: "{{ item.key }}"
+    value: "{{ item.value }}"
+    mode: "0644"
+  loop: "{{ settings | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} = {{ item.value }}"
+  vars:
+    settings:
+      upgrade_type: "{{ 'security' if auto_updates_security_only | bool else 'default' }}"
+      download_updates: "yes"
+      apply_updates: "yes"
+
+# The reboot option only exists in dnf-automatic on RHEL 9 and later
+- name: RHEL | Configure automatic reboot
+  community.general.ini_file:
+    path: /etc/dnf/automatic.conf
+    section: commands
+    option: reboot
+    value: "{{ 'when-needed' if auto_updates_reboot | bool else 'never' }}"
+    mode: "0644"
+  when: ansible_facts['distribution_major_version'] | int >= 9
+
+- name: RHEL | Warn that automatic reboot is not available
+  ansible.builtin.debug:
+    msg: "auto_updates_reboot is true, but dnf-automatic on RHEL {{ ansible_facts['distribution_major_version'] }} cannot reboot. Use playbooks/update.yml."
+  when:
+    - auto_updates_reboot | bool
+    - ansible_facts['distribution_major_version'] | int < 9
+
+# dnf-automatic.timer runs daily and follows the config above (download + apply)
+- name: RHEL | Enable the dnf-automatic timer
+  ansible.builtin.systemd_service:
+    name: dnf-automatic.timer
+    enabled: true
+    state: started

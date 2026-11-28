@@ -1,0 +1,6 @@
+---
+# Install with: ansible-galaxy collection install -r requirements.yml
+# Once it works, pin the version you tested (see `ansible-galaxy collection list devsec.hardening`)
+collections:
+  - name: devsec.hardening
+  # its dependencies (ansible.posix, community.general) are pulled in automatically

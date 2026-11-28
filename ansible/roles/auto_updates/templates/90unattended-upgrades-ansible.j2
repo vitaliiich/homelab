@@ -1,0 +1,37 @@
+// Managed by Ansible (roles/auto_updates) - local changes will be overwritten.
+// This is the only auto-update config on this host: Ansible deletes any other file in
+// /etc/apt/apt.conf.d that sets Unattended-Upgrade or APT::Periodic options.
+// Check what would be installed: sudo unattended-upgrade --dry-run --debug
+
+// ---------- Schedule ----------
+APT::Periodic::Enable "1";
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+
+// ---------- What gets upgraded ----------
+// In case a file that sets these lists comes back before the next Ansible run,
+// empty them here so only the list below applies
+#clear Unattended-Upgrade::Origins-Pattern;
+#clear Unattended-Upgrade::Allowed-Origins;
+
+// ${distro_codename} is filled in by unattended-upgrades (e.g. trixie, noble).
+Unattended-Upgrade::Origins-Pattern {
+{% if ansible_facts['distribution'] == 'Ubuntu' %}
+        "origin=Ubuntu,archive=${distro_codename}-security";
+{%   if not auto_updates_security_only %}
+        "origin=Ubuntu,archive=${distro_codename}-updates";
+{%   endif %}
+{% else %}
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+{%   if not auto_updates_security_only %}
+        "origin=Debian,codename=${distro_codename},label=Debian";
+        "origin=Debian,codename=${distro_codename}-updates";
+{%   endif %}
+{% endif %}
+};
+
+// ---------- Cleanup and reboot ----------
+Unattended-Upgrade::Remove-Unused-Dependencies "{{ auto_updates_remove_unused | bool | lower }}";
+Unattended-Upgrade::Automatic-Reboot "{{ auto_updates_reboot | bool | lower }}";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ auto_updates_reboot_time }}";

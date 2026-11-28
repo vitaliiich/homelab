@@ -1,0 +1,55 @@
+---
+- name: Debian | Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+
+# One file holds everything: the daily schedule (APT::Periodic) and what gets upgraded.
+# Written first, so the host is never left without a config.
+- name: Debian | Write the auto-update config
+  ansible.builtin.template:
+    src: 90unattended-upgrades-ansible.j2
+    dest: "{{ auto_updates_apt_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+# Every other file that sets these options, e.g. the package's 20auto-upgrades and
+# 50unattended-upgrades, Ubuntu's 10periodic, or one dropped in by another tool
+- name: Debian | Find other auto-update config files
+  ansible.builtin.find:
+    paths: /etc/apt/apt.conf.d
+    contains: '.*(Unattended-Upgrade|APT::Periodic).*'
+    hidden: true
+  register: auto_updates_found
+
+# Deleting a package's config file is safe: dpkg remembers you removed it and
+# does not put it back on package upgrades.
+- name: Debian | Remove other auto-update config files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ auto_updates_found.files | map(attribute='path') | reject('equalto', auto_updates_apt_config) | list }}"
+
+# The main /etc/apt/apt.conf is not touched, but report it if it also sets these options
+- name: Debian | Check main apt.conf for auto-update settings
+  ansible.builtin.find:
+    paths: /etc/apt
+    patterns: apt.conf
+    contains: '.*(Unattended-Upgrade|APT::Periodic).*'
+  register: auto_updates_main_conf
+
+- name: Debian | Warn about settings in /etc/apt/apt.conf
+  ansible.builtin.debug:
+    msg: "/etc/apt/apt.conf also sets Unattended-Upgrade/APT::Periodic options. Remove them by hand so only {{ auto_updates_apt_config }} applies."
+  when: auto_updates_main_conf.matched > 0
+
+# The systemd timers that run the daily jobs (apt-daily = refresh, apt-daily-upgrade = install)
+- name: Debian | Make sure the apt timers are enabled
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - apt-daily.timer
+    - apt-daily-upgrade.timer

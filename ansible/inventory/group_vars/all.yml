@@ -1,0 +1,29 @@
+---
+# Applies to every host. More specific groups/hosts override these.
+
+# ---------- Connection ----------
+# Your admin (non-root) username. Change it to yours.
+admin_user: vitaliy
+# The user Ansible logs in as. Normally your admin user; the bootstrap playbook overrides this with -e ansible_user=root.
+ansible_user: "{{ admin_user }}"
+ansible_ssh_private_key_file: ~/.ssh/vitaliy-homelab
+
+# ---------- ssh_hardening ----------
+# These match the role defaults, written out so you can see what you are agreeing to.
+ssh_permit_root_login: "no"
+ssh_server_password_login: false      # keys only - make sure your key works first!
+ssh_allow_users: "{{ admin_user }}"  # only this user may log in over SSH (space-separated list)
+ssh_max_auth_retries: 3
+ssh_allow_agent_forwarding: false
+# TCP forwarding is off by default. That breaks `ssh -L/-D` tunnels and VS Code Remote-SSH. Set to "yes" if you use either.
+ssh_allow_tcp_forwarding: "no"
+
+# ---------- os_hardening ----------
+# The role blocks the vfat filesystem by default. Debian cloud images and UEFI VMs keep /boot/efi on vfat, so blocking it can break the next boot.
+os_filesystem_whitelist:
+  - vfat
+
+# The role turns on password expiry (60 days). An expired password can block
+# key-based SSH logins, so exempt your admin user.
+os_users_without_password_ageing:
+  - "{{ admin_user }}"

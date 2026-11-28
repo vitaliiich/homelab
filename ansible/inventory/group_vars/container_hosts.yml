@@ -1,0 +1,4 @@
+---
+# Docker / Podman hosts: published container ports need IP forwarding.
+sysctl_overwrite:
+  net.ipv4.ip_forward: 1
