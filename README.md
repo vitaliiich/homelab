@@ -90,7 +90,7 @@ Current TODO List:
 - [ ] Setup a k8s cluster on the Proxmox nodes
 - [ ] Move MariaDB app inside the Technitium Cluster App
 - [ ] Move Karakeep from Podman quadlet to Kubernetes
-- [x] Ansible roles for base hardening, replacing the manual cloud-init steps
+- [x] ~~Ansible roles for base hardening, replacing the manual cloud-init steps~~
 - [ ] Terraform provider for declarative Proxmox VM management
 - [ ] CI: yamllint, ansible-lint, shellcheck, gitleaks
 

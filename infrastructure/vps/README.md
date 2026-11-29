@@ -67,6 +67,6 @@ Currently configured manually.
 
 ## TODO
 
-- [x] Ansible role for base hardening
+- [x] ~~Ansible role for base hardening~~
 - [ ] Ansible role for the NetBird deployment
 - [ ] Define a Backup strategy
