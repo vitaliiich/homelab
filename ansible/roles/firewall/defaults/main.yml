@@ -1,0 +1,25 @@
+---
+# Host firewall: ufw on Debian/Ubuntu, firewalld on RHEL.
+# Incoming traffic is blocked except SSH and the ports listed below; outgoing is allowed.
+
+# true  = firewall on
+# false = firewall off (stops ufw/firewalld if installed). Use for k8s nodes (Cilium manages packet rules).
+firewall_enabled: true
+
+# Ports to open besides SSH (SSH is always allowed, on whatever port sshd uses).
+# Note: a host_vars list REPLACES the group_vars list, it doesn't add to it.
+firewall_allow: []
+#  - { port: 443, proto: tcp, comment: HTTPS }
+#  - { port: 51820, proto: udp, comment: WireGuard }
+#  - { port: "60000:61000", proto: udp, comment: mosh }               # a range
+#  - { port: 9100, proto: tcp, from: 100.64.0.0/10, comment: node-exporter via NetBird }
+
+# Where SSH may come from. Empty = anywhere. Example: only over NetBird: ["100.64.0.0/10"]
+firewall_ssh_allow_from: []
+
+# ufw only: off / low / medium / high / full
+firewall_logging: low
+
+# Debian/Ubuntu: delete ALL existing ufw rules first, so only the rules above remain.
+# Use once, e.g. -e firewall_reset=true, after the run warns about unmanaged rules.
+firewall_reset: false

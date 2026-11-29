@@ -1,0 +1,82 @@
+---
+- name: Stop on unsupported distros
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] in ['Debian', 'RedHat']
+    fail_msg: "firewall does not support {{ ansible_facts['distribution'] }}"
+    quiet: true
+
+# ---------- Turned off ----------
+- name: Turn the firewall off
+  when: not firewall_enabled | bool
+  block:
+    - name: Check which firewall packages are installed
+      ansible.builtin.package_facts:
+
+    - name: Debian | Disable ufw
+      community.general.ufw:
+        state: disabled
+      when: "'ufw' in ansible_facts.packages"
+
+    - name: RHEL | Stop and disable firewalld
+      ansible.builtin.systemd_service:
+        name: firewalld
+        state: stopped
+        enabled: false
+      when: "'firewalld' in ansible_facts.packages"
+
+# ---------- Turned on ----------
+- name: Turn the firewall on
+  when: firewall_enabled | bool
+  block:
+    # Read the SSH port(s) from sshd itself, so SSH is always allowed even when this
+    # role runs alone (--tags firewall) or the port was just changed by ssh_hardening.
+    - name: Read the SSH port(s) sshd uses
+      ansible.builtin.shell: set -o pipefail; sshd -T | awk '$1 == "port" {print $2}'
+      args:
+        executable: /bin/bash
+      register: firewall_sshd_ports
+      changed_when: false
+      check_mode: false
+      failed_when: firewall_sshd_ports.rc != 0 or firewall_sshd_ports.stdout_lines | length == 0
+
+    - name: Work out the SSH ports to allow
+      ansible.builtin.set_fact:
+        # Union with ssh_server_ports (if harden.yml set it) to be safe
+        firewall_ssh_ports: "{{ (firewall_sshd_ports.stdout_lines + (ssh_server_ports | default([]) | map('string') | list)) | unique }}"
+
+    # Services listening on public addresses that no rule will allow. Not fatal,
+    # but they become unreachable from outside once the firewall is on.
+    - name: List listening ports (not counting localhost)
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        ss -H -tuln | awk '{n = split($5, a, ":"); port = a[n];
+        addr = substr($5, 1, length($5) - length(port) - 1);
+        if (addr ~ /^(127\.|\[::1\]|::1)/ || addr ~ /%lo$/) next;
+        print port "/" $1}' | sort -u
+      args:
+        executable: /bin/bash
+      register: firewall_listening
+      changed_when: false
+      check_mode: false
+
+    - name: Warn about listening ports the firewall will block
+      ansible.builtin.debug:
+        msg: >-
+          These ports are listening but no rule allows them, so they will be unreachable from outside:
+          {{ firewall_uncovered | join(', ') }}. Add them to firewall_allow if they should be reachable.
+      vars:
+        firewall_allowed_keys: >-
+          {{ (firewall_ssh_ports | map('regex_replace', '$', '/tcp') | list)
+             + (firewall_allow | map(attribute='port') | map('string')
+                | zip(firewall_allow | map(attribute='proto'))
+                | map('join', '/') | list) }}
+        firewall_uncovered: "{{ firewall_listening.stdout_lines | difference(firewall_allowed_keys) }}"
+      when: firewall_uncovered | length > 0
+
+    - name: Configure ufw (Debian/Ubuntu)
+      ansible.builtin.include_tasks: debian.yml
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Configure firewalld (RHEL family)
+      ansible.builtin.include_tasks: redhat.yml
+      when: ansible_facts['os_family'] == 'RedHat'

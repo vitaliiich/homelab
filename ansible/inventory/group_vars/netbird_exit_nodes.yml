@@ -1,0 +1,8 @@
+# Allow this port in UFW for P2P communication between the peer and the exit node, without Relays
+firewall_allow:
+  - { port: 51820, proto: udp, comment: NetBird WireGuard }
+
+# Allow port forwarding
+sysctl_overwrite:
+  net.ipv4.ip_forward: 1
+  net.ipv6.conf.all.forwarding: 1

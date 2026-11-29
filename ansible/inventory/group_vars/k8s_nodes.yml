@@ -1,5 +1,5 @@
----
 # Kubernetes (kubeadm + Cilium) nodes.
+#
 # sysctl_overwrite changes individual keys of the role's sysctl_config.
 # Note: it is a single dict, so if a host is in two groups that both set it,
 # only one group wins. Keep each host in at most one group that sets it.
@@ -10,3 +10,7 @@ sysctl_overwrite:
   # Strict reverse-path filtering can drop Cilium pod traffic
   net.ipv4.conf.all.rp_filter: 0
   net.ipv4.conf.default.rp_filter: 0
+
+# No host firewall: Cilium manages the packet rules on these nodes and conflicts
+# with ufw. OPNsense filters traffic to the Servers VLAN instead. fail2ban stays on.
+firewall_enabled: false

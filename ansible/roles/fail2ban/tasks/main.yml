@@ -1,0 +1,91 @@
+---
+- name: Stop on unsupported distros
+  ansible.builtin.assert:
+    that: ansible_facts['os_family'] in ['Debian', 'RedHat']
+    fail_msg: "fail2ban role does not support {{ ansible_facts['distribution'] }}"
+    quiet: true
+
+# ---------- Turned off ----------
+- name: Turn fail2ban off
+  when: not fail2ban_enabled | bool
+  block:
+    - name: Check whether fail2ban is installed
+      ansible.builtin.package_facts:
+
+    - name: Stop and disable fail2ban
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        state: stopped
+        enabled: false
+      when: "'fail2ban' in ansible_facts.packages"
+
+# ---------- Turned on ----------
+- name: Turn fail2ban on
+  when: fail2ban_enabled | bool
+  block:
+    # fail2ban isn't in RHEL's own repos; EPEL provides it
+    - name: RHEL | Enable the EPEL repository
+      ansible.builtin.dnf:
+        name: epel-release
+        state: present
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    # python3-systemd lets fail2ban read the systemd journal. Debian 12+ has no
+    # /var/log/auth.log by default, so the journal is the only reliable source.
+    - name: Install fail2ban
+      ansible.builtin.package:
+        name: "{{ ['fail2ban', 'python3-systemd'] + (['nftables'] if fail2ban_banaction == 'nftables' else []) }}"
+        state: present
+
+    - name: Read the SSH port(s) sshd uses
+      ansible.builtin.shell: set -o pipefail; sshd -T | awk '$1 == "port" {print $2}'
+      args:
+        executable: /bin/bash
+      register: fail2ban_sshd_ports
+      changed_when: false
+      check_mode: false
+      failed_when: fail2ban_sshd_ports.rc != 0 or fail2ban_sshd_ports.stdout_lines | length == 0
+
+    - name: Write the jail config
+      ansible.builtin.template:
+        src: zz-ansible.local.j2
+        dest: "{{ fail2ban_config }}"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart fail2ban
+
+    # Single source of truth: drop jail.local and every other jail.d file
+    # (e.g. Debian's defaults-debian.conf, RHEL's 00-firewalld.conf). Our file sets
+    # everything they did. Deleted package files are not restored on upgrades.
+    - name: Find other jail configs
+      ansible.builtin.find:
+        paths: /etc/fail2ban/jail.d
+        patterns: "*"
+        hidden: true
+      register: fail2ban_other
+
+    - name: Remove other jail configs
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ ['/etc/fail2ban/jail.local'] + (fail2ban_other.files | map(attribute='path') | reject('equalto', fail2ban_config) | list) }}"
+      notify: Restart fail2ban
+
+    - name: Start and enable fail2ban
+      ansible.builtin.systemd_service:
+        name: fail2ban
+        state: started
+        enabled: true
+
+    - name: Apply config changes now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check that the sshd jail is running
+      ansible.builtin.command: fail2ban-client status sshd
+      register: fail2ban_sshd_status
+      changed_when: false
+      retries: 5
+      delay: 2
+      until: fail2ban_sshd_status.rc == 0
+      when: not ansible_check_mode

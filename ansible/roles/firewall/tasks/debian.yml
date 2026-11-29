@@ -1,0 +1,73 @@
+---
+# Every rule this role adds has a comment starting with "ansible:", which is how
+# rules added by hand are recognised later.
+
+- name: Debian | Install ufw
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+# Resetting also turns ufw off, so the connection can't drop half-way.
+# ufw is turned back on at the end, after SSH is allowed again.
+- name: Debian | Delete all existing rules
+  community.general.ufw:
+    state: reset
+  when: firewall_reset | bool
+
+# Same values os_hardening writes to /etc/default/ufw, set here too so this role works on its own.
+# The routed (forwarding) default is left to os_hardening's ufw_default_forward_policy.
+- name: Debian | Block incoming, allow outgoing by default
+  community.general.ufw:
+    default: "{{ item.policy }}"
+    direction: "{{ item.direction }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Debian | Set logging level
+  community.general.ufw:
+    logging: "{{ firewall_logging }}"
+
+# SSH first, before ufw is enabled
+- name: Debian | Allow SSH
+  community.general.ufw:
+    rule: allow
+    to_port: "{{ item.0 }}"
+    proto: tcp
+    from_ip: "{{ item.1 }}"
+    comment: "ansible: SSH"
+  loop: "{{ firewall_ssh_ports | product(firewall_ssh_allow_from or ['any']) | list }}"
+  loop_control:
+    label: "{{ item.0 }}/tcp from {{ item.1 }}"
+
+- name: Debian | Allow configured ports
+  community.general.ufw:
+    rule: allow
+    to_port: "{{ item.port | string }}"
+    proto: "{{ item.proto }}"
+    from_ip: "{{ item.from | default('any') }}"
+    comment: "ansible: {{ item.comment | default(item.port | string ~ '/' ~ item.proto) }}"
+  loop: "{{ firewall_allow }}"
+  loop_control:
+    label: "{{ item.port }}/{{ item.proto }} from {{ item.from | default('any') }}"
+
+- name: Debian | Turn ufw on
+  community.general.ufw:
+    state: enabled
+
+# ---------- Report rules that didn't come from this role ----------
+- name: Debian | List all ufw rules
+  ansible.builtin.command: ufw show added
+  register: firewall_ufw_added
+  changed_when: false
+  check_mode: false
+
+- name: Debian | Warn about rules not managed by Ansible
+  ansible.builtin.debug:
+    msg: >-
+      These ufw rules were not added by this role: {{ firewall_unmanaged | join(' | ') }}.
+      Add what you need to firewall_allow, then run once with -e firewall_reset=true to remove the rest.
+  vars:
+    firewall_unmanaged: >-
+      {{ firewall_ufw_added.stdout_lines | select('match', '^ufw ') | reject('search', "comment 'ansible:") | list }}
+  when: firewall_unmanaged | length > 0

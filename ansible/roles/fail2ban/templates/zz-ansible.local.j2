@@ -1,0 +1,36 @@
+# Managed by Ansible (roles/fail2ban) - local changes will be overwritten.
+# This is the only jail config on this host: jail.local and other jail.d files are deleted.
+# Status: sudo fail2ban-client status sshd    Unban: sudo fail2ban-client unban <ip>
+
+[DEFAULT]
+backend = systemd
+bantime = {{ fail2ban_bantime }}
+findtime = {{ fail2ban_findtime }}
+maxretry = {{ fail2ban_maxretry }}
+{% if fail2ban_bantime_increment | bool %}
+bantime.increment = true
+bantime.maxtime = {{ fail2ban_bantime_maxtime }}
+{% endif %}
+ignoreip = 127.0.0.1/8 ::1{% for ip in fail2ban_ignoreip %} {{ ip }}{% endfor %}
+
+{% if fail2ban_banaction == 'firewallcmd' %}
+# Bans go through firewalld
+banaction = firewallcmd-rich-rules[actiontype=<multiport>]
+banaction_allports = firewallcmd-rich-rules[actiontype=<allports>]
+{% else %}
+# Bans go into their own nftables table, independent of ufw/firewalld rules
+banaction = nftables-multiport
+banaction_allports = nftables-allports
+{% endif %}
+
+[sshd]
+enabled = true
+port = {{ fail2ban_sshd_ports.stdout_lines | join(',') }}
+mode = {{ fail2ban_sshd_mode }}
+{% for jail in fail2ban_extra_jails %}
+
+[{{ jail.name }}]
+{% for key, value in jail.settings.items() %}
+{{ key }} = {{ (value | lower) if value is boolean else value }}
+{% endfor %}
+{% endfor %}

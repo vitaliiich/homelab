@@ -1,0 +1,32 @@
+---
+# fail2ban: bans IPs that keep failing to log in. Protects SSH out of the box.
+
+# true = on, false = stop and disable fail2ban if installed
+fail2ban_enabled: true
+
+# A ban lasts bantime. maxretry failures within findtime trigger a ban.
+fail2ban_bantime: 1h
+fail2ban_findtime: 10m
+fail2ban_maxretry: 5
+
+# Repeat offenders get longer bans each time (1h, 2h, 4h, ...) up to the max
+fail2ban_bantime_increment: true
+fail2ban_bantime_maxtime: 1w
+
+# Never ban these (localhost is always included). Add your VPN range, e.g. ["100.64.0.0/10"]
+# for NetBird. Avoid adding home IPs that change (CGNAT / dynamic IPs).
+fail2ban_ignoreip: []
+
+# sshd filter mode: normal / ddos / extra / aggressive.
+# aggressive also catches scanners and key-only probing, which is most SSH noise
+# once password login is off.
+fail2ban_sshd_mode: aggressive
+
+# More jails for other services. Each one becomes a [name] section in the config.
+fail2ban_extra_jails: []
+#  - name: nginx-http-auth
+#    settings:
+#      enabled: true
+#      port: http,https
+#      backend: auto
+#      logpath: /var/log/nginx/error.log

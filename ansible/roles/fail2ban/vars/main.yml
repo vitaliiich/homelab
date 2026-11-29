@@ -1,0 +1,8 @@
+---
+# The ONE jail config this role manages. jail.local and every other file in
+# jail.d are deleted on each run, so only these settings apply.
+fail2ban_config: /etc/fail2ban/jail.d/zz-ansible.local
+
+# How bans are applied: through firewalld on RHEL hosts that run it (our firewall role),
+# otherwise through fail2ban's own nftables table (works with or without ufw).
+fail2ban_banaction: "{{ 'firewallcmd' if ansible_facts['os_family'] == 'RedHat' and (firewall_enabled | default(false) | bool) else 'nftables' }}"

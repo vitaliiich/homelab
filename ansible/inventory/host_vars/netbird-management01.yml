@@ -1,0 +1,2 @@
+# Respect existing UFW rules on this host
+skip_roles: [firewall]

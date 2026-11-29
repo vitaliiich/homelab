@@ -25,15 +25,15 @@
     check_mode: false    # read-only, so it also runs in --check
     failed_when: current_ssh_ports.rc != 0 or current_ssh_ports.stdout_lines | length == 0
     when: ssh_server_ports_override is not defined
-    tags: ssh_hardening
+    tags: [ssh_hardening, firewall]
   - name: Keep the current SSH port(s), or use the override
     ansible.builtin.set_fact:
       ssh_server_ports: "{{ ssh_server_ports_override | map('string') | list if ssh_server_ports_override is defined else current_ssh_ports.stdout_lines }}"
-    tags: ssh_hardening
+    tags: [ssh_hardening, firewall]
   - name: Show which SSH port(s) will be configured
     ansible.builtin.debug:
       msg: "sshd will listen on port(s): {{ ssh_server_ports | join(', ') }}"
-    tags: ssh_hardening
+    tags: [ssh_hardening, firewall]
   roles:
     - role: devsec.hardening.os_hardening
       tags: os_hardening
@@ -41,3 +41,7 @@
       tags: os_hardening
     - role: auto_updates
       tags: auto_updates
+    - role: firewall
+      tags: firewall
+    - role: fail2ban
+      tags: fail2ban

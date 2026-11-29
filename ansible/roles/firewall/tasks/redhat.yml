@@ -1,0 +1,72 @@
+---
+# firewalld rules are added "permanent" and, if firewalld is already running, applied
+# immediately too. If it isn't running yet, they're written while it's stopped
+# (offline), so SSH is already allowed when it starts. No lockout either way.
+
+- name: RHEL | Install firewalld
+  ansible.builtin.dnf:
+    name: firewalld
+    state: present
+
+- name: RHEL | Allow SSH
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    permanent: true
+    immediate: true
+    offline: true
+    state: enabled
+  loop: "{{ firewall_ssh_ports }}"
+  when: firewall_ssh_allow_from | length == 0
+
+- name: RHEL | Allow SSH from specific sources only
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="{{ 'ipv6' if ':' in item.1 else 'ipv4' }}" source address="{{ item.1 }}"
+      port port="{{ item.0 }}" protocol="tcp" accept
+    permanent: true
+    immediate: true
+    offline: true
+    state: enabled
+  loop: "{{ firewall_ssh_ports | product(firewall_ssh_allow_from) | list }}"
+  when: firewall_ssh_allow_from | length > 0
+
+# The built-in "ssh" service opens port 22. Remove it when SSH isn't on 22
+# or is limited to specific sources, so 22 isn't left open from anywhere.
+- name: RHEL | Remove the default ssh service rule
+  ansible.posix.firewalld:
+    service: ssh
+    permanent: true
+    immediate: true
+    offline: true
+    state: disabled
+  when: "'22' not in firewall_ssh_ports or firewall_ssh_allow_from | length > 0"
+
+- name: RHEL | Allow configured ports (from anywhere)
+  ansible.posix.firewalld:
+    port: "{{ item.port | string | replace(':', '-') }}/{{ item.proto }}"
+    permanent: true
+    immediate: true
+    offline: true
+    state: enabled
+  loop: "{{ firewall_allow | rejectattr('from', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.port }}/{{ item.proto }}"
+
+- name: RHEL | Allow configured ports (from specific sources)
+  ansible.posix.firewalld:
+    rich_rule: >-
+      rule family="{{ 'ipv6' if ':' in item.from else 'ipv4' }}" source address="{{ item.from }}"
+      port port="{{ item.port | string | replace(':', '-') }}" protocol="{{ item.proto }}" accept
+    permanent: true
+    immediate: true
+    offline: true
+    state: enabled
+  loop: "{{ firewall_allow | selectattr('from', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.port }}/{{ item.proto }} from {{ item.from }}"
+
+- name: RHEL | Start and enable firewalld
+  ansible.builtin.systemd_service:
+    name: firewalld
+    state: started
+    enabled: true
