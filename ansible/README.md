@@ -34,6 +34,7 @@ If the user already exists (e.g. created by cloud-init), add `-e admin_password_
 ```bash
 ansible-playbook playbooks/harden.yml -l <new_host> -K --check --diff    # preview
 ansible-playbook playbooks/harden.yml -l <new_host> -K                   # apply
+ansible-playbook playbooks/harden.yml -K -e auto_updates_reboot=true # harden, allow auto-reboots on each auto-update
 ```
 
 - Before applying, snapshot the server and keep an SSH session open. After applying, test a **new** session and reboot.
@@ -67,7 +68,6 @@ On Debian/Ubuntu the role keeps exactly **one** config file (`/etc/apt/apt.conf.
 ansible-playbook playbooks/update.yml -K --check                # preview
 ansible-playbook playbooks/update.yml -K                        # one host at a time, reboot if needed
 ansible-playbook playbooks/update.yml -K -e allow_reboot=false  # install, don't reboot now
-ansible-playbook playbooks/update.yml -K -e auto_updates_reboot=true # install, allow auto-reboots on each auto-update
 ```
 
 Stays within the current release (no Debian 13 to 14 upgrades).
